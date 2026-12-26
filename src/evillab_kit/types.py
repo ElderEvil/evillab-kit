@@ -1,0 +1,34 @@
+"""SQLAlchemy column type implementing the aware-UTC instant contract."""
+
+from datetime import UTC, datetime
+from typing import Any
+
+from sqlalchemy import DateTime
+from sqlalchemy.engine.interfaces import Dialect
+from sqlalchemy.types import TypeDecorator
+
+from evillab_kit.time import as_naive_utc, as_utc
+
+
+class UTCDateTime(TypeDecorator[datetime]):
+    """Persist one UTC instant and read it back aware on every backend.
+
+    PostgreSQL maps to timestamptz; SQLite writes naive UTC and re-attaches UTC on read.
+    Only ORM bind/result values are normalized — assigning a naive datetime does not coerce
+    it, so pre-flush comparisons still need ``as_utc``.
+    """
+
+    impl = DateTime(timezone=True)
+    cache_ok = True
+
+    def process_bind_param(self, value: Any, dialect: Dialect) -> datetime | None:
+        """Normalize an ORM-bound datetime for the target backend."""
+        if value is None:
+            return None
+        return as_naive_utc(value) if dialect.name == "sqlite" else as_utc(value)
+
+    def process_result_value(self, value: Any, dialect: Dialect) -> datetime | None:
+        """Re-attach UTC to a naive result value coming back from the driver."""
+        if value is None:
+            return None
+        return value if value.tzinfo is not None else value.replace(tzinfo=UTC)

@@ -1,0 +1,38 @@
+[project]
+name = "evillab-kit"
+version = "0.1.0"
+description = "Reusable FastAPI/SQLModel primitives: UTC datetime contract, model mixins, partial models, pagination, generic responses, request-id middleware."
+authors = [{ name = "ElderEvil", email = "elder.evil.dev@proton.me" }]
+requires-python = ">=3.14,<3.16"
+dependencies = [
+    "sqlalchemy>=2.1,<2.2",
+    "sqlmodel>=0.0.48,<0.1",
+    "pydantic>=2.14,<2.15",
+    "starlette>=0.40",
+]
+
+[dependency-groups]
+test = ["pytest>=9.1.1", "pytest-asyncio>=1.4.0"]
+lint = ["ruff>=0.17.4"]
+
+[build-system]
+requires = ["setuptools>=83.0.0"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py314"
+lint.select = ["E", "F", "I", "UP", "B", "SIM", "RUF", "D"]
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
