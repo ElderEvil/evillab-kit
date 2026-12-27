@@ -2,7 +2,10 @@
 name = "evillab-kit"
 version = "0.1.0"
 description = "Reusable FastAPI/SQLModel primitives: UTC datetime contract, model mixins, partial models, pagination, generic responses, request-id middleware."
-authors = [{ name = "ElderEvil", email = "elder.evil.dev@proton.me" }]
+authors = [{ name = "ElderEvil" }]
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.14,<3.16"
 dependencies = [
     "sqlalchemy>=2.1,<2.2",
@@ -11,8 +14,16 @@ dependencies = [
     "starlette>=0.40",
 ]
 
+[project.urls]
+Repository = "https://github.com/ElderEvil/evillab-kit"
+Issues = "https://github.com/ElderEvil/evillab-kit/issues"
+
 [dependency-groups]
-test = ["pytest>=9.1.1", "pytest-asyncio>=1.4.0"]
+test = [
+    "psycopg[binary]>=3.2,<4",
+    "pytest>=9.1.1",
+    "pytest-asyncio>=1.4.0",
+]
 lint = ["ruff>=0.17.4"]
 
 [build-system]

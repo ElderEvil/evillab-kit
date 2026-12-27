@@ -1,6 +1,6 @@
 """SQLAlchemy column type implementing the aware-UTC instant contract."""
 
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Any
 
 from sqlalchemy import DateTime
@@ -28,7 +28,7 @@ class UTCDateTime(TypeDecorator[datetime]):
         return as_naive_utc(value) if dialect.name == "sqlite" else as_utc(value)
 
     def process_result_value(self, value: Any, dialect: Dialect) -> datetime | None:
-        """Re-attach UTC to a naive result value coming back from the driver."""
+        """Normalize both naive and timezone-aware driver results to UTC."""
         if value is None:
             return None
-        return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+        return as_utc(value)

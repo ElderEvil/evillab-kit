@@ -65,7 +65,7 @@ def test_utc_roundtrip_on_sqlite_returns_aware() -> None:
         assert row.created_at.utcoffset() == timedelta(0)
 
 
-def test_utcdatetime_rejects_naive_assignment_only_at_bind() -> None:
+def test_utcdatetime_normalizes_naive_assignment_at_bind() -> None:
     engine = create_engine("sqlite://")
     SQLModel.metadata.create_all(engine)
     with Session(engine) as session:
@@ -168,10 +168,40 @@ def test_case_insensitive_enum_lookup() -> None:
 
     assert Mode("STANDARD") is Mode.STANDARD
     assert Mode("standard") is Mode.STANDARD
-    assert Mode("nope") if False else True
-    try:
+    with pytest.raises(ValueError):
         Mode("nope")
-    except ValueError:
-        pass
-    else:
-        raise AssertionError("unknown value must raise ValueError")
+
+
+@pytest.mark.parametrize("raises", [False, True])
+async def test_request_restores_outer_context(raises: bool) -> None:
+    async def inner(scope, receive, send):
+        assert get_request_id() == "inner"
+        if raises:
+            raise RuntimeError("app failed")
+
+    token = request_id_ctx_var.set("outer")
+    try:
+        request = RequestIdMiddleware(inner)({"type": "http", "headers": [(b"x-request-id", b"inner")]}, None, None)
+        if raises:
+            with pytest.raises(RuntimeError, match="app failed"):
+                await request
+        else:
+            await request
+        assert get_request_id() == "outer"
+    finally:
+        request_id_ctx_var.reset(token)
+
+
+async def test_request_header_replaces_downstream_duplicates() -> None:
+    cookies = [(b"set-cookie", b"a=1"), (b"set-cookie", b"b=2")]
+    headers = [(b"X-Request-ID", b"first"), *cookies, (b"x-request-id", b"second")]
+    sent = []
+
+    async def inner(scope, receive, send):
+        await send({"type": "http.response.start", "status": 200, "headers": headers})
+
+    async def send(message):
+        sent.extend(message["headers"])
+
+    await RequestIdMiddleware(inner)({"type": "http", "headers": [(b"x-request-id", b"abc")]}, None, send)
+    assert sent == [*cookies, (b"x-request-id", b"abc")]
