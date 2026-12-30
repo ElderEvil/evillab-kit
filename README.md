@@ -68,3 +68,13 @@ Set KIT_TEST_DATABASE_URL to a PostgreSQL URL using the postgresql+psycopg drive
 To release, push a v-prefixed tag matching the project version. The publish workflow runs CI before publishing the wheel and source distribution with uv and PyPI Trusted Publishing.
 
 MIT licensed. See [LICENSE](LICENSE).
+
+## Paginated responses and application errors
+
+Use `Page[ItemPublic](data=items, count=total)` with `Pagination`. Count all matching rows before applying the offset and limit. Subclass the specialized page to give it a stable OpenAPI name.
+
+Register `app.add_exception_handler(DomainError, domain_error_response)` in FastAPI or Starlette. Use public messages only. The handler returns a JSON `detail` field for `NotFound` (404), `AccessDenied` (403), `Conflict` (409), `InvalidInput` (422) and other `DomainError` subclasses (400).
+
+## Contributing
+
+Start commit and PR titles with one emoji and a short imperative summary, such as `✨ Add paginated responses`. Leave out the final period and PR number.
