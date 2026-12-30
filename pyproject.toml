@@ -1,6 +1,6 @@
 [project]
 name = "evillab-kit"
-version = "0.1.1"
+version = "0.2.0"
 description = "Reusable FastAPI/SQLModel primitives: UTC datetime contract, model mixins, partial models, pagination, generic responses, request-id middleware."
 authors = [{ name = "ElderEvil" }]
 readme = "README.md"
@@ -13,6 +13,9 @@ dependencies = [
     "pydantic>=2.14,<2.15",
     "starlette>=0.40",
 ]
+
+[project.optional-dependencies]
+auth = ["pwdlib[argon2,bcrypt]>=0.3.1,<1", "pyjwt>=2.15,<3"]
 
 [project.urls]
 Repository = "https://github.com/ElderEvil/evillab-kit"
