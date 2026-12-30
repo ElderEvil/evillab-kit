@@ -59,7 +59,7 @@ The middleware adopts the first incoming X-Request-ID or generates a UUID. It se
 ```sh
 uv run --locked --group lint ruff check
 uv run --locked --group lint ruff format --check
-uv run --locked --group test pytest
+uv run --locked --group test --extra auth pytest
 uv build
 ```
 
@@ -78,3 +78,28 @@ Register `app.add_exception_handler(DomainError, domain_error_response)` in Fast
 ## Contributing
 
 Start commit and PR titles with one emoji and a short imperative summary, such as `✨ Add paginated responses`. Leave out the final period and PR number.
+
+## Authentication and configuration in 0.2.0
+
+Install the optional dependencies with `uv add 'evillab-kit[auth]>=0.2,<0.3'`. The base package does not import or install pwdlib or PyJWT.
+
+```python
+from datetime import timedelta
+from secrets import token_urlsafe
+from uuid import uuid4
+
+from evillab_kit.auth import create_access_token, decode_access_token
+
+# Example only. Load a stable, application-specific key from deployment settings.
+key = token_urlsafe(32)
+user_id = uuid4()
+token = create_access_token(user_id, timedelta(minutes=15), signing_key=key)
+assert decode_access_token(token, signing_key=key) == str(user_id)
+```
+
+- `get_password_hash(password)` creates Argon2 hashes. `verify_password(plain_password, hashed_password)` returns a success flag and an optional replacement hash for legacy bcrypt or outdated parameters. The caller owns persistence and commits.
+- `decode_access_token` raises `evillab_kit.auth.InvalidTokenError` on invalid tokens. The application parses the subject and checks account state.
+- `create_password_reset_token(email, expires_delta, signing_key=...)` and `verify_password_reset_token(token, signing_key=...)` handle email subjects. Invalid reset tokens return `None`.
+- Both token types use HS256, require `sub` and `exp`, and include `token_use`. For compatibility with the original FastAPI Vue starter, tokens without that claim are treated as reset tokens when they have `nbf` and access tokens otherwise. This compatibility rule is specific to that issuer. Use separate signing keys for independent applications.
+
+The base module `evillab_kit.config` provides `PsycopgDsn` for Pydantic settings, `normalize_postgres_url(value)` for standalone use and `check_default_secret(name, value, development=False)`. The validator warns in development and rejects the starter's literal `changethis` elsewhere. Applications still define their own required fields, secret strength rules and environment selection.

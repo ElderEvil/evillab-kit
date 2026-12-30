@@ -33,7 +33,7 @@ jobs:
         with:
           version: '0.13.0'
           python-version: ${{ matrix.python }}
-      - run: uv sync --locked --all-groups
+      - run: uv sync --locked --all-groups --extra auth
       - run: uv run --no-sync ruff check
       - run: uv run --no-sync ruff format --check
       - run: uv run --no-sync pytest -q
