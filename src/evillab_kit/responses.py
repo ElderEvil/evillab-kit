@@ -22,3 +22,10 @@ class CountResponse(BaseModel):
     """Generic count response."""
 
     count: int
+
+
+class Page[T](BaseModel):
+    """One page of results with the total matching count before pagination."""
+
+    data: list[T]
+    count: int

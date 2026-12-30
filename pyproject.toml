@@ -1,6 +1,6 @@
 [project]
 name = "evillab-kit"
-version = "0.1.0"
+version = "0.1.1"
 description = "Reusable FastAPI/SQLModel primitives: UTC datetime contract, model mixins, partial models, pagination, generic responses, request-id middleware."
 authors = [{ name = "ElderEvil" }]
 readme = "README.md"
