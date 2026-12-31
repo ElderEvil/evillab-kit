@@ -59,7 +59,7 @@ The middleware adopts the first incoming X-Request-ID or generates a UUID. It se
 ```sh
 uv run --locked --group lint ruff check
 uv run --locked --group lint ruff format --check
-uv run --locked --group test --extra auth pytest
+uv run --locked --group test --all-extras pytest
 uv build
 ```
 
@@ -79,9 +79,9 @@ Register `app.add_exception_handler(DomainError, domain_error_response)` in Fast
 
 Start commit and PR titles with one emoji and a short imperative summary, such as `✨ Add paginated responses`. Leave out the final period and PR number.
 
-## Authentication and configuration in 0.2.0
+## Authentication and configuration
 
-Install the optional dependencies with `uv add 'evillab-kit[auth]>=0.2,<0.3'`. The base package does not import or install pwdlib or PyJWT.
+Install the optional dependencies with `uv add 'evillab-kit[auth]>=0.3,<0.4'`. The base package does not import or install pwdlib or PyJWT.
 
 ```python
 from datetime import timedelta
@@ -103,3 +103,49 @@ assert decode_access_token(token, signing_key=key) == str(user_id)
 - Both token types use HS256, require `sub` and `exp`, and include `token_use`. For compatibility with the original FastAPI Vue starter, tokens without that claim are treated as reset tokens when they have `nbf` and access tokens otherwise. This compatibility rule is specific to that issuer. Use separate signing keys for independent applications.
 
 The base module `evillab_kit.config` provides `PsycopgDsn` for Pydantic settings, `normalize_postgres_url(value)` for standalone use and `check_default_secret(name, value, development=False)`. The validator warns in development and rejects the starter's literal `changethis` elsewhere. Applications still define their own required fields, secret strength rules and environment selection.
+
+## Bounded HTTP requests in 0.3.0
+
+Install with `uv add 'evillab-kit[http]>=0.3,<0.4'`. Only `evillab_kit.http` needs HTTPX. Use `bounded_fetch` from synchronous code, including a FastAPI worker thread. From an async endpoint, offload it with `run_in_threadpool`.
+
+For a Kubernetes ConfigMap, use the adapter's existing URL, token, byte limit and TLS context.
+
+```python
+from evillab_kit.http import FetchUnavailable, bounded_fetch
+
+
+def check_configmap(status, headers):
+    if status != 200 or headers.get("content-encoding", "identity").lower() != "identity":
+        raise FetchUnavailable("ConfigMap unavailable.")
+
+
+body = bounded_fetch(
+    "GET",
+    url,
+    headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
+    verify=verify,
+    timeout=10,
+    max_bytes=MAX_ENVELOPE,
+    check_headers=check_configmap,
+)
+```
+
+- Pass a URL string or `httpx.URL`, optional `headers` and `params`, and either `json` or raw `content` for a POST. TLS verification defaults to enabled. Pass an `ssl.SSLContext` for a private CA.
+- The helper calls `check_headers(status, headers)` before consuming the body, including on error responses. Raise a domain exception to reject a response early. Keep this callback quick and avoid including sensitive information in its errors.
+- The result is bytes from a 2xx response. The helper requests identity encoding and rejects compressed responses. It never follows redirects or uses environment proxies. Applications remain responsible for authorizing the destination.
+- Catch `ResponseTooLarge` for a declared or streamed body over `max_bytes`, `FetchTimeout` for an expired deadline, or `FetchUnavailable` for transport failures and rejected HTTP responses. All derive from `FetchError`. The helper's errors omit URLs, headers and payloads.
+
+The positive `timeout` in seconds covers DNS, connect, TLS, request transmission, headers and body together. Each byte consumes the same budget. Synchronous code such as JSON serialization and caller callbacks cannot be interrupted mid-call. OS DNS lookups run in a shared pool of eight threads. The caller can time out while an abandoned lookup finishes. Stuck lookups can occupy those threads, delay new lookups within their own deadlines and delay interpreter shutdown.
+
+## Opaque tokens in 0.3.0
+
+The base package includes `evillab_kit.tokens`. Pass the full prefix including its separator. Show the token once and store only its digest.
+
+```python
+from evillab_kit.tokens import digest_token, issue_token
+
+token, digest = issue_token("feed_")
+assert digest_token(token) == digest
+```
+
+Issuance appends `secrets.token_urlsafe(32)`. The digest is lowercase SHA-256 hex over the complete UTF-8 token, preserving the existing `ec_`, `ecp_` and `feed_` formats. No trimming or normalization occurs. The caller owns lookup, expiry and revocation.
