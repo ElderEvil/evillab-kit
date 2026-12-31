@@ -1,4 +1,4 @@
-"""Opaque token helpers shared by API keys and report feeds."""
+"""Opaque token helpers for API keys and other bearer credentials."""
 
 from hashlib import sha256
 from secrets import token_urlsafe

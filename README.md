@@ -106,36 +106,48 @@ The base module `evillab_kit.config` provides `PsycopgDsn` for Pydantic settings
 
 ## Bounded HTTP requests in 0.3.0
 
-Install with `uv add 'evillab-kit[http]>=0.3,<0.4'`. Only `evillab_kit.http` needs HTTPX. Use `bounded_fetch` from synchronous code, including a FastAPI worker thread. From an async endpoint, offload it with `run_in_threadpool`.
-
-For a Kubernetes ConfigMap, use the adapter's existing URL, token, byte limit and TLS context.
+Install with `uv add 'evillab-kit[http]>=0.3,<0.4'`. Only `evillab_kit.http` needs HTTPX. Await `bounded_fetch_async` in `async def` endpoints. Call `bounded_fetch` from synchronous code, including `def` endpoints. Both take the same arguments and raise the same errors.
 
 ```python
-from evillab_kit.http import FetchUnavailable, bounded_fetch
+from evillab_kit.http import FetchError, bounded_fetch_async
 
 
-def check_configmap(status, headers):
-    if status != 200 or headers.get("content-encoding", "identity").lower() != "identity":
-        raise FetchUnavailable("ConfigMap unavailable.")
+@app.get("/rates")
+async def read_rates() -> Response:
+    try:
+        body = await bounded_fetch_async(
+            "GET",
+            "https://api.example.com/rates",
+            headers={"Accept": "application/json"},
+            timeout=5,
+            max_bytes=1_000_000,
+        )
+    except FetchError:
+        raise HTTPException(503, "Rates are unavailable") from None
+    return Response(body, media_type="application/json")
+```
+
+Use `check_headers` to turn specific responses into your own errors before the body is read.
+
+```python
+class SourceDenied(Exception):
+    pass
 
 
-body = bounded_fetch(
-    "GET",
-    url,
-    headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
-    verify=verify,
-    timeout=10,
-    max_bytes=MAX_ENVELOPE,
-    check_headers=check_configmap,
-)
+def check_access(status, headers):
+    if status in (401, 403):
+        raise SourceDenied("The source denied access.")
+
+
+body = bounded_fetch("GET", url, timeout=5, max_bytes=1_000_000, check_headers=check_access)
 ```
 
 - Pass a URL string or `httpx.URL`, optional `headers` and `params`, and either `json` or raw `content` for a POST. TLS verification defaults to enabled. Pass an `ssl.SSLContext` for a private CA.
-- The helper calls `check_headers(status, headers)` before consuming the body, including on error responses. Raise a domain exception to reject a response early. Keep this callback quick and avoid including sensitive information in its errors.
+- The helper calls `check_headers(status, headers)` before consuming the body, including on error responses. Raise a domain exception to reject a response early. Do not derive it from `OSError`, because `PermissionError` and similar types become `FetchUnavailable`. Keep this callback quick and avoid including sensitive information in its errors.
 - The result is bytes from a 2xx response. The helper requests identity encoding and rejects compressed responses. It never follows redirects or uses environment proxies. Applications remain responsible for authorizing the destination.
 - Catch `ResponseTooLarge` for a declared or streamed body over `max_bytes`, `FetchTimeout` for an expired deadline, or `FetchUnavailable` for transport failures and rejected HTTP responses. All derive from `FetchError`. The helper's errors omit URLs, headers and payloads.
 
-The positive `timeout` in seconds covers DNS, connect, TLS, request transmission, headers and body together. Each byte consumes the same budget. Synchronous code such as JSON serialization and caller callbacks cannot be interrupted mid-call. OS DNS lookups run in a shared pool of eight threads. The caller can time out while an abandoned lookup finishes. Stuck lookups can occupy those threads, delay new lookups within their own deadlines and delay interpreter shutdown.
+The positive `timeout` in seconds covers DNS, connect, TLS, request transmission, headers and body together. Each byte consumes the same budget. Synchronous code such as JSON serialization and caller callbacks cannot be interrupted mid-call. `bounded_fetch` runs OS DNS lookups in a shared pool of eight threads. `bounded_fetch_async` uses the default executor of your event loop. The caller can time out while an abandoned lookup finishes. Stuck lookups can occupy those threads, delay new lookups within their own deadlines and delay interpreter shutdown.
 
 ## Opaque tokens in 0.3.0
 
@@ -144,8 +156,8 @@ The base package includes `evillab_kit.tokens`. Pass the full prefix including i
 ```python
 from evillab_kit.tokens import digest_token, issue_token
 
-token, digest = issue_token("feed_")
+token, digest = issue_token("myapp_")
 assert digest_token(token) == digest
 ```
 
-Issuance appends `secrets.token_urlsafe(32)`. The digest is lowercase SHA-256 hex over the complete UTF-8 token, preserving the existing `ec_`, `ecp_` and `feed_` formats. No trimming or normalization occurs. The caller owns lookup, expiry and revocation.
+Issuance appends `secrets.token_urlsafe(32)`. The digest is lowercase SHA-256 hex over the complete UTF-8 token. No trimming or normalization occurs. The caller owns lookup, expiry and revocation.

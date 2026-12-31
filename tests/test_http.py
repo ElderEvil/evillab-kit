@@ -1,3 +1,4 @@
+import asyncio
 import json
 import socket
 import ssl
@@ -12,7 +13,7 @@ pytest.importorskip("httpx")
 
 import httpx
 
-from evillab_kit.http import FetchTimeout, FetchUnavailable, ResponseTooLarge, bounded_fetch
+from evillab_kit.http import FetchTimeout, FetchUnavailable, ResponseTooLarge, bounded_fetch, bounded_fetch_async
 
 
 @pytest.fixture(scope="module")
@@ -195,3 +196,60 @@ def test_tls_handshake_stall():
 def test_invalid_limits_or_ambiguous_body(options):
     with pytest.raises(ValueError):
         bounded_fetch("POST", "http://127.0.0.1", **({"max_bytes": 1, "timeout": 1} | options))
+
+
+async def test_async_fetch_keeps_the_event_loop_responsive(server):
+    url, _ = server
+    ticks = 0
+
+    async def tick():
+        nonlocal ticks
+        while True:
+            await asyncio.sleep(0.01)
+            ticks += 1
+
+    ticker = asyncio.create_task(tick())
+    try:
+        assert await bounded_fetch_async("GET", url, max_bytes=5, timeout=2) == b"hello"
+        start = time.monotonic()
+        with pytest.raises(FetchTimeout):
+            await bounded_fetch_async("GET", url + "/trickle-body", max_bytes=128, timeout=0.35)
+        assert time.monotonic() - start < 0.95
+    finally:
+        ticker.cancel()
+    assert ticks > 10
+
+
+async def test_async_errors_match_sync(server):
+    url, _ = server
+    for path, error in (("/", ResponseTooLarge), ("/redirect", FetchUnavailable)):
+        with pytest.raises(error):
+            await bounded_fetch_async("GET", url + path, max_bytes=4, timeout=2)
+    with pytest.raises(ValueError):
+        await bounded_fetch_async("GET", url, max_bytes=-1, timeout=1)
+
+
+async def test_async_slow_dns_does_not_delay_return(monkeypatch):
+    release = threading.Event()
+
+    def resolve(*args, **kwargs):
+        release.wait(2)
+        raise socket.gaierror("private-host")
+
+    monkeypatch.setattr(socket, "getaddrinfo", resolve)
+    start = time.monotonic()
+    try:
+        with pytest.raises(FetchTimeout):
+            await bounded_fetch_async("GET", "https://private-host.invalid", max_bytes=10, timeout=0.35)
+        assert time.monotonic() - start < 0.95
+    finally:
+        release.set()
+
+
+async def test_caller_cancellation_is_not_a_timeout(server):
+    url, _ = server
+    task = asyncio.create_task(bounded_fetch_async("GET", url + "/trickle-body", max_bytes=128, timeout=5))
+    await asyncio.sleep(0.1)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task

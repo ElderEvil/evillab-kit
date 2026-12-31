@@ -1,4 +1,4 @@
-"""Synchronous HTTP reads with one deadline. Requires evillab-kit[http]."""
+"""HTTP requests with one deadline and a byte limit. Requires evillab-kit[http]."""
 
 import asyncio
 import math
@@ -38,7 +38,7 @@ class FetchUnavailable(FetchError):
     """The source could not provide an acceptable response."""
 
 
-def bounded_fetch(
+async def bounded_fetch_async(
     method: Literal["GET", "POST"],
     url: str | httpx.URL,
     *,
@@ -51,7 +51,7 @@ def bounded_fetch(
     verify: bool | ssl.SSLContext = True,
     check_headers: Callable[[int, httpx.Headers], None] | None = None,
 ) -> bytes:
-    """Read an identity-encoded 2xx response in a synchronous worker.
+    """Read an identity-encoded 2xx response without blocking the event loop.
 
     The timeout is one budget in seconds. A caller may raise a domain exception
     from check_headers(status, headers) before status and body checks.
@@ -106,10 +106,44 @@ def bounded_fetch(
     except httpx.InvalidURL, ValueError:
         raise FetchUnavailable("HTTP source unavailable.") from None
     try:
-        body = asyncio.run(read(), loop_factory=_FetchLoop)
+        body = await read()
         check_time()
         return body
     except TimeoutError, httpx.TimeoutException:
         raise FetchTimeout("HTTP deadline exceeded.") from None
     except OSError, httpx.HTTPError, httpx.InvalidURL:
         raise FetchUnavailable("HTTP source unavailable.") from None
+
+
+def bounded_fetch(
+    method: Literal["GET", "POST"],
+    url: str | httpx.URL,
+    *,
+    max_bytes: int,
+    timeout: float,
+    headers: Mapping[str, str] | None = None,
+    params: Mapping[str, str | int | float | bool | None] | None = None,
+    json: object = None,
+    content: bytes | str | None = None,
+    verify: bool | ssl.SSLContext = True,
+    check_headers: Callable[[int, httpx.Headers], None] | None = None,
+) -> bytes:
+    """Run bounded_fetch_async from synchronous code, such as a def endpoint.
+
+    Raises RuntimeError inside a running event loop. Await bounded_fetch_async there.
+    """
+    return asyncio.run(
+        bounded_fetch_async(
+            method,
+            url,
+            max_bytes=max_bytes,
+            timeout=timeout,
+            headers=headers,
+            params=params,
+            json=json,
+            content=content,
+            verify=verify,
+            check_headers=check_headers,
+        ),
+        loop_factory=_FetchLoop,
+    )

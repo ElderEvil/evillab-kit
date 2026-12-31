@@ -8,7 +8,7 @@ PageLimit = Annotated[int, Field(ge=1, le=1000)]
 
 
 class Pagination(BaseModel):
-    """A page of rows; 1,000 supports complete-roster dashboard fetches."""
+    """A page of rows, 100 by default and at most 1,000."""
 
     skip: int = Field(0, ge=0)
     limit: PageLimit = 100
